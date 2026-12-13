@@ -9,7 +9,7 @@ These fixtures exercise the generic API with static and temporal Alloy models.
 | Syntactically invalid | `static/invalid.als` | `dynamic/invalid.als` | Validation returns `success: false` with an error message and location. |
 | Warning-producing | `static/warning.als` | `dynamic/warning.als` | Enumeration succeeds and returns Alloy's warning in `warning_error`/`msg`. |
 
-Run from the `alloy-web-api` project directory:
+Run from the `alloy-a4f-api` project directory:
 
 ```sh
 mvn test

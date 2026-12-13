@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import jakarta.json.Json;
+import jakarta.json.JsonArray;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
@@ -20,13 +21,13 @@ import org.jboss.logging.Logger;
 import edu.mit.csail.sdg.alloy4.A4Reporter;
 import edu.mit.csail.sdg.alloy4.Err;
 import edu.mit.csail.sdg.alloy4.ErrorWarning;
+import edu.mit.csail.sdg.alloy4.XMLNode;
 import edu.mit.csail.sdg.alloy4viz.AlloyAtom;
 import edu.mit.csail.sdg.alloy4viz.AlloyInstance;
 import edu.mit.csail.sdg.alloy4viz.AlloyRelation;
 import edu.mit.csail.sdg.alloy4viz.AlloySet;
 import edu.mit.csail.sdg.alloy4viz.AlloyTuple;
 import edu.mit.csail.sdg.alloy4viz.AlloyType;
-import edu.mit.csail.sdg.alloy4viz.StaticInstanceReader;
 import edu.mit.csail.sdg.ast.Command;
 import edu.mit.csail.sdg.ast.Func;
 import edu.mit.csail.sdg.parser.CompModule;
@@ -198,21 +199,26 @@ public class AlloyGetInstances {
 		if (answer.satisfiable()) {
 			instanceJSON.add("loop", answer.getLoopState());
 
-			JsonArrayBuilder traceJSON = Json.createArrayBuilder();
+			JsonArray traceJSON = Json.createArrayBuilder().build();
 
 			try {
 				File tempFile = File.createTempFile("a4f", "als");
 				tempFile.deleteOnExit();
 				answer.writeXML(tempFile.getAbsolutePath(),skolems);
-				for (int i = 0; i < answer.getTraceLength(); i++) {
-					AlloyInstance instance = StaticInstanceReader.parseInstance(tempFile.getAbsoluteFile(),i);
-					traceJSON.add(instanceToJSONObject(instance));
-				}
+				// Import the native XML before the visualization reader discards field ownership.
+				JsonObject document = AlloyInstanceJson.fromXml(new XMLNode(tempFile));
+				traceJSON = document.getJsonArray("states");
+				instanceJSON.add("loop", document.getInt("loop"));
+				instanceJSON.add("scope", document.getJsonObject("scope"));
+				instanceJSON.add("metadata", document.getJsonObject("metadata"));
 			} catch (Err e) {
 				LOGGER.error("Alloy errored during solution parsing.",e);
 				JsonObjectBuilder errorJSON = Json.createObjectBuilder();
 				errorJSON.add("err", String.format("Evaluator error occurred: %s", e));
 				return errorJSON.build();
+			} catch (IllegalArgumentException e) {
+				LOGGER.error("Alloy instance could not be imported.", e);
+				return Json.createObjectBuilder().add("err", e.getMessage()).build();
 			} catch (IOException e) {
 				LOGGER.error("IO error during solution parsing.",e);
 			}
@@ -224,8 +230,11 @@ public class AlloyGetInstances {
 	}
 
 	/**
-	 * Converts a particular Alloy instance into JSON.
-	 * @param instance the Alloy JSON
+	 * Serializes the native visualization model for the projection oracle only.
+	 * This inherited representation has typed variants rather than original
+	 * declaration owners; it is not a shared-format instance document. Enumeration
+	 * uses {@link AlloyInstanceJson} to retain the native declarations instead.
+	 * @param instance the native projected visualization instance
 	 * @return the JSON representation of the instance
 	 */
 	static JsonObjectBuilder instanceToJSONObject(AlloyInstance instance) {

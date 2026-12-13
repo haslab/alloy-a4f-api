@@ -52,11 +52,11 @@ public class AlloyGetProjection {
 			
 			Map<AlloyType, AlloyAtom> map = new LinkedHashMap<AlloyType, AlloyAtom>();
 			for (AlloyAtom alloy_atom : myState.getOriginalInstance().getAllAtoms()) {
-				for (Object projectingType : req.type) {	
+				for (Object projectingType : req.type) {
 					String pt = (String) projectingType;
-					if (alloy_atom.getVizName(theme, true).replace("$","").equals(pt))
-						map.put(alloy_atom.getType(), alloy_atom);
-				}   
+					if (alloy_atom.getVizName(theme, true).equals(pt))
+						map.put(myInstance.model.getTopmostSuperType(alloy_atom.getType()), alloy_atom);
+				}
 			}
 			
 			AlloyProjection currentProjection = new AlloyProjection(map);

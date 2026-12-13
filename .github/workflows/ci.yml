@@ -1,0 +1,26 @@
+name: Build and test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: haslab/alloy-instance-format
+          ref: v0.1.0
+          path: alloy-instance-format
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - run: mvn -B -f alloy-instance-format/pom.xml install -DskipTests
+      - run: mvn -B verify
+        env:
+          ALLOY_INSTANCE_XML_FIXTURES: ${{ github.workspace }}/alloy-instance-format/fixtures/xml

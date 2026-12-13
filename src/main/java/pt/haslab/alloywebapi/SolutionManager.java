@@ -30,24 +30,33 @@ final class SolutionManager {
     }
 
     static synchronized void add(String sessionId, A4Solution answer, Command command, Iterable<Func> sessionSkolems) {
-        LOGGER.infof("Opening session for %s, will live for %d", sessionId, TIMEOUT_SECONDS);
         answers.put(sessionId, new ArrayList<>(List.of(answer)));
         count.put(sessionId, 0);
         commands.put(sessionId, command);
         skolems.put(sessionId, sessionSkolems);
+        LOGGER.infof("Opening session for %s, now active: %d, will live for %d", sessionId, answers.size(), TIMEOUT_SECONDS);
+        logResources();
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
         scheduler.schedule(() -> remove(sessionId), TIMEOUT_SECONDS, TimeUnit.SECONDS);
         schedulers.put(sessionId, scheduler);
     }
 
     static synchronized void remove(String sessionId) {
-        LOGGER.infof("Closing session for %s, now active: %d", sessionId, answers.size());
         answers.remove(sessionId);
         count.remove(sessionId);
         commands.remove(sessionId);
         skolems.remove(sessionId);
+        LOGGER.infof("Closing session for %s, now active: %d", sessionId, answers.size());
+        logResources();
         ScheduledExecutorService scheduler = schedulers.remove(sessionId);
         if (scheduler != null) scheduler.shutdownNow();
+    }
+
+    private static void logResources() {
+        Runtime runtime = Runtime.getRuntime();
+        long usedMB = (runtime.totalMemory() - runtime.freeMemory()) / 1024 / 1024;
+        LOGGER.debugf("Memory used: %dmb.", usedMB);
+        LOGGER.debugf("Number of active threads: %d", Thread.activeCount());
     }
 
     static synchronized A4Solution getSol(String sessionId) {
@@ -63,9 +72,20 @@ final class SolutionManager {
     static synchronized Command getCommand(String sessionId) { return commands.get(sessionId); }
     static synchronized Iterable<Func> getSkolem(String sessionId) { return skolems.get(sessionId); }
 
-    static synchronized void next(String sessionId) throws Err {
-        List<A4Solution> solutions = answers.get(sessionId);
-        solutions.add(getSol(sessionId).next());
-        count.put(sessionId, count.get(sessionId) + 1);
+    static void next(String sessionId) throws Err {
+        List<A4Solution> solutions;
+        synchronized (SolutionManager.class) {
+            solutions = answers.get(sessionId);
+        }
+        // Serialize enumeration within this session, not across all sessions.
+        synchronized (solutions) {
+            A4Solution next = solutions.get(solutions.size() - 1).next();
+            synchronized (SolutionManager.class) {
+                // Do not publish an answer into an expired or replaced session.
+                if (answers.get(sessionId) != solutions) return;
+                solutions.add(next);
+                count.put(sessionId, count.get(sessionId) + 1);
+            }
+        }
     }
 }

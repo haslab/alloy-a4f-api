@@ -1,11 +1,65 @@
 openapi: 3.0.3
 info:
-  title: Alloy Web API
+  title: Alloy A4F API
   version: 0.1.0
   description: >-
     Interactive documentation for the generic Alloy API. POST bodies are JSON
     objects. Solver sessions are held in memory by this API process.
+    Enumeration uses Alloy Instance Format 0.1.0: full signature
+    membership, qualified names, primitive parent values, subset parents arrays, field owners and grouped column
+    typing alternatives. Projection remains the native visualization-model oracle
+    with its inherited split/flat representation; it is not a shared document.
 paths:
+  /enrichInstance:
+    post:
+      summary: Recover saved-instance declarations from an associated model
+      description: >-
+        Parses and type-checks the supplied model without solving it or creating
+        a session. Converts supported legacy visualization records to a shared
+        states/loop document, retaining saved atom labels and tuple contents.
+        Recovers field owners and typing from declarations, not observed tuples.
+        Ambiguous or unrecoverable records fail explicitly; no partial document
+        is returned. This operation does not migrate a database or carry themes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model, instance]
+              properties:
+                model:
+                  type: string
+                  description: The source associated with the saved instance.
+                instance:
+                  type: object
+                  description: Saved instance envelope, including its states and loop/static information.
+            example:
+              model: 'sig A { r: set A }'
+              instance:
+                static: true
+                loop: 0
+                instance:
+                  - types:
+                      - {name: A, parent: univ, atoms: [A0]}
+                      - {name: Int, parent: univ, atoms: []}
+                      - {name: seq/Int, parent: Int, atoms: []}
+                      - {name: String, parent: univ, atoms: []}
+                      - {name: univ, parent: 'null', atoms: []}
+                    sets: []
+                    rels:
+                      - {name: r, atoms: [[A0, A0]]}
+      responses:
+        '200':
+          description: Shared-format states/loop document; atom labels and tuple contents are preserved.
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Malformed JSON request or missing/wrongly typed request fields.
+        '422':
+          description: Associated model is invalid, or the saved instance cannot be enriched unambiguously.
   /validate:
     post:
       summary: Validate an Alloy model
@@ -31,6 +85,12 @@ paths:
       description: >-
         Starts or continues an in-memory solving session and returns up to
         numberOfInstances solutions for the selected command.
+        Each satisfiable result retains the instance states array and session
+        envelope. Wrap instance as states with loop, scope and metadata to obtain
+        the shared document. Static loop is -1; temporal traces retain every XML
+        state, including extra past-time function unrollings. Signature names are
+        qualified (this/A), atoms retain native labels (A$0), and each field has
+        owner plus nested types alternatives. Empty fields remain typed.
       requestBody:
         required: true
         content:
@@ -38,26 +98,36 @@ paths:
             schema:
               $ref: '#/components/schemas/InstancesRequest'
             example:
-              model: "sig A {}\nrun {}"
+              model: "sig A {}\nrun { some A }"
               numberOfInstances: 3
               commandIndex: 0
               sessionId: demo-session-1
               parentId: ""
       responses:
         '200':
-          description: JSON array of instance results.
+          description: >-
+            JSON array of instance results, or an Alloy error object when
+            parsing or solving fails. A solution XML import failure is returned
+            as an err object within the result array. These errors retain HTTP
+            status 200.
           content:
             text/json:
               schema:
-                type: array
-                items:
-                  type: object
+                oneOf:
+                  - type: array
+                    items:
+                      type: object
+                  - $ref: '#/components/schemas/AlloyError'
   /getProjection:
     post:
       summary: Project the current solution
       description: >-
         Projects a solution from an existing solver session. Call /getInstances
-        first and use its sessionId and an atom label from the returned instance.
+        first and use its sessionId and an atom label exactly as returned by the
+        instance (for example, A$0).
+        This endpoint returns the unchanged native visualization-model oracle:
+        split typed variants and flat relation types, without declaration owners.
+        Do not treat this derived representation as a shared-format document.
       requestBody:
         required: true
         content:
@@ -80,6 +150,27 @@ paths:
                   type: object
 components:
   schemas:
+    AlloyError:
+      type: object
+      required: [alloy_error, msg]
+      properties:
+        alloy_error:
+          type: boolean
+          enum: [true]
+        msg:
+          type: string
+          description: Alloy error message.
+        line:
+          type: integer
+        column:
+          type: integer
+        line2:
+          type: integer
+        column2:
+          type: integer
+      description: >-
+        Error returned with HTTP status 200. Source coordinates are included
+        for Alloy parsing/solving errors, but omitted for model-file I/O errors.
     ValidateRequest:
       type: object
       required: [model]
@@ -117,7 +208,7 @@ components:
           type: array
           items:
             type: string
-          description: Atom label(s) to use for projection.
+          description: Atom label(s) as returned by /getInstances.
         index:
           type: integer
           description: Zero-based solution index in the session.
